@@ -220,7 +220,9 @@ func (c *Config) Init(fs *flag.FlagSet, args []string) {
 			}
 
 			// Overwrite configFile options with command line options
-			fs.Parse(args)
+			if err := fs.Parse(args); err != nil {
+				printAndDie(fmt.Sprintf("Error parsing command arguments: %s", err), true)
+			}
 		}
 	}
 
@@ -279,7 +281,9 @@ func (c *Config) Init(fs *flag.FlagSet, args []string) {
 		if err != nil {
 			printAndDie(fmt.Sprintf("Error encoding config: %s", err), false)
 		}
-		os.WriteFile(configFile, fout, os.FileMode(0664))
+		if err := os.WriteFile(configFile, fout, os.FileMode(0664)); err != nil {
+			printAndDie(fmt.Sprintf("Error writing config file: %s", err), false)
+		}
 	}
 }
 
