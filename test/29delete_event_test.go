@@ -33,6 +33,36 @@ func TestDeleteEvent_OnCollection_SentToClient(t *testing.T) {
 	})
 }
 
+// Test the event order emitted when a model is deleted before it is removed
+// from a collection that references it. This mirrors the observed production
+// sequence: model.delete, model.unsubscribe, collection.remove.
+func TestDeleteEventBeforeCollectionRemove_IsSentToClient(t *testing.T) {
+	runTest(t, func(s *Session) {
+		model := resourceData("test.model")
+		collection := resourceData("test.collection.model")
+		c := s.Connect()
+
+		// Subscribe to a collection containing a model reference.
+		creq := c.Request("subscribe.test.collection.model", nil)
+		mreqs := s.GetParallelRequests(t, 2)
+		mreqs.GetRequest(t, "get.test.collection.model").RespondSuccess(json.RawMessage(`{"collection":` + collection + `}`))
+		mreqs.GetRequest(t, "access.test.collection.model").RespondSuccess(json.RawMessage(`{"get":true}`))
+		s.GetRequest(t).AssertSubject(t, "get.test.model").RespondSuccess(json.RawMessage(`{"model":` + model + `}`))
+		creq.GetResponse(t).AssertResult(t, json.RawMessage(`{"models":{"test.model":`+model+`},"collections":{"test.collection.model":`+collection+`}}`))
+		// The deleted model is also directly subscribed, as in the observed
+		// sequence where Resgate sends its unsubscribe event after delete.
+		subscribeToCachedResource(t, s, c, "test.model")
+
+		// Delete the referenced model, then remove it from the collection.
+		s.ResourceEvent("test.model", "delete", nil)
+		c.GetEvent(t).Equals(t, "test.model.delete", nil)
+		c.GetEvent(t).Equals(t, "test.model.unsubscribe", mock.UnsubscribeReasonDeleted)
+
+		s.ResourceEvent("test.collection.model", "remove", json.RawMessage(`{"idx":0}`))
+		c.GetEvent(t).Equals(t, "test.collection.model.remove", json.RawMessage(`{"idx":0}`))
+	})
+}
+
 func TestDeleteEvent_AndCustomEventOnModel_CustomEventNotSentToClient(t *testing.T) {
 	runTest(t, func(s *Session) {
 		c := s.Connect()
